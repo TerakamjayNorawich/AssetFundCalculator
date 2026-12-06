@@ -12,6 +12,7 @@ const fundApiUrl = "https://api.sec.or.th/v2/fund/";
 const yahooChartUrl = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const finnomenaFundApiUrl = "https://www.finnomena.com/fn3/api/fund/v2/public";
 const finnomenaNavCache = new Map();
+const wealthMagikNavCache = new Map();
 const apiNames = new Set(["SEC_API_SUBSCRIPTION_KEY", "OCP_APIM_SUBSCRIPTION_KEY"]);
 const navFunds = {
   "scbnk225": { projId: "M0429_2556", fundClassName: "SCBNK225", finnomenaCode: "SCBNK225", finnomenaFundId: "F00000QJNM" },
@@ -19,7 +20,7 @@ const navFunds = {
   "scbsp500a": { projId: "M0643_2555", fundClassName: "SCBS&P500A", finnomenaCode: "SCBS&P500A" },
   "scbrmdigi-a": { projId: "M0457_2565", fundClassName: "SCBRMDIGI(A)", finnomenaCode: "SCBRMDIGI(A)" },
   "k-usxndq-aa": { projId: "M0369_2555", fundClassName: "K-USXNDQ-A(A)", finnomenaCode: "K-USXNDQ-A(A)" },
-  "b-innotechrmf": { projId: "M0213_2561", fundClassName: "main", finnomenaCode: "main" }
+  "b-innotechrmf": { projId: "M0213_2561", fundClassName: "main", finnomenaCode: "B-INNOTECHRMF" }
 };
 const staticFiles = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -409,7 +410,7 @@ async function getFundAnalysis(response, fundId) {
       : vixHistory?.currentPrice || vixHistory?.rows.at(-1)?.close || null;
   let finnomenaNav = null;
   try {
-    finnomenaNav = await getFinnomenaNav(fund);
+    finnomenaNav = await getLiveNav(fund);
   } catch {
     if (!latestNav) marketErrors.push("Finnomena NAV");
   }
@@ -592,6 +593,82 @@ async function getFinnomenaNav(fund) {
   return result;
 }
 
+function wealthMagikNavDate(value) {
+  const digits = String(value || "").trim().replace(/\D/g, "");
+  if (digits.length !== 8) return null;
+  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+}
+
+async function getWealthMagikNav(fund) {
+  const code = fund.finnomenaCode || fund.fundClassName;
+  const cached = wealthMagikNavCache.get(code);
+  if (cached?.expiresAt > Date.now()) return cached.value;
+
+  const pageUrl = `https://www.wealthmagik.com/funds/${encodeURIComponent(code)}`;
+  const response = await fetch(pageUrl, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
+      "Cache-Control": "no-cache",
+      "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) {
+    if (cached) return cached.value;
+    throw new Error(`WealthMagik ตอบกลับสถานะ ${response.status}`);
+  }
+
+  const html = await response.text();
+  const stateMatch = html.match(/<script id="serverApp-state" type="application\/json">([\s\S]*?)<\/script>/);
+  if (!stateMatch) throw new Error("ไม่พบข้อมูล NAV ในหน้า WealthMagik");
+
+  const rawJson = stateMatch[1]
+    .replace(/&q;/g, "\"")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&apos;/g, "'");
+  const state = JSON.parse(rawJson);
+  const detail = state["fund-detail"] || {};
+  const nav = Number(detail.NAV);
+  const navDate = wealthMagikNavDate(detail.NAVDate || detail.asofdate);
+  if (!Number.isFinite(nav) || nav <= 0 || !navDate) {
+    throw new Error("WealthMagik ส่งข้อมูล NAV ที่อ่านไม่ได้");
+  }
+
+  const navChg = Number(detail.NAVChg);
+  const previousNav = Number.isFinite(navChg) && nav - navChg > 0 ? Number((nav - navChg).toFixed(4)) : null;
+  const amount = Number(detail.totalnetAsset);
+  const history = [{ nav, navDate, amount: Number.isFinite(amount) ? amount : null }];
+
+  const result = {
+    nav,
+    navDate,
+    previousNav,
+    previousNavDate: null,
+    history,
+    lastUpdated: navDate,
+    fundClassName: detail.fundCode || code,
+    source: "WealthMagik",
+    sourceUrl: pageUrl
+  };
+  wealthMagikNavCache.set(code, {
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    value: result
+  });
+  return result;
+}
+
+async function getLiveNav(fund) {
+  try {
+    return await getFinnomenaNav(fund);
+  } catch (finnomenaError) {
+    console.error(`Finnomena NAV fallback for ${fund.fundClassName}:`, finnomenaError.message);
+    return await getWealthMagikNav(fund);
+  }
+}
+
 async function getNav(response, fundId) {
   const fund = navFunds[fundId];
   if (!fund) {
@@ -600,11 +677,11 @@ async function getNav(response, fundId) {
   }
 
   try {
-    const finnomenaNav = await getFinnomenaNav(fund);
-    sendJson(response, 200, { fundId, ...finnomenaNav });
+    const liveNav = await getLiveNav(fund);
+    sendJson(response, 200, { fundId, ...liveNav });
     return;
   } catch (error) {
-    console.error(`Finnomena NAV fallback for ${fund.fundClassName}:`, error.message);
+    console.error(`Live NAV fallback for ${fund.fundClassName}:`, error.message);
   }
 
   const subscriptionKey = readSubscriptionKey();

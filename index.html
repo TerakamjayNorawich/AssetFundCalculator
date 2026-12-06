@@ -323,7 +323,7 @@
               <button class="nav-refresh" id="refresh-nav" type="button">อัปเดต NAV</button>
             </div>
             <div class="input-wrap"><input id="current-price" name="currentPrice" type="number" min="0.00000001" step="any" inputmode="decimal" value="44.9093"><span class="unit">บาท</span></div>
-            <p class="nav-status" id="nav-status" role="status" aria-live="polite">กดเพื่อดึง NAV ล่าสุดจาก SEC</p>
+            <p class="nav-status" id="nav-status" role="status" aria-live="polite">กดเพื่อดึง NAV ล่าสุดจาก Finnomena</p>
           </div>
           <div class="field">
             <label for="buy-amount">เงินลงทุนเพิ่ม</label>
@@ -358,7 +358,7 @@
       <header class="analyzer-header">
         <div>
           <h2 id="analysis-title">สถิติ NAV ล่าสุด</h2>
-          <p>เปรียบเทียบ NAV ล่าสุดกับวันที่มีข้อมูลก่อนหน้า จาก SEC Open Data</p>
+          <p>เปรียบเทียบ NAV ล่าสุดกับวันที่มีข้อมูลก่อนหน้า จาก Finnomena และ SEC เป็นตัวสำรอง</p>
         </div>
         <button class="analysis-reset" id="refresh-nav-stats" type="button">อัปเดต NAV</button>
       </header>
@@ -401,7 +401,7 @@
     </aside>
 
     <footer>
-      <span>กองทุนที่รองรับดึง NAV จาก SEC เมื่อกดอัปเดต รวมถึง B-INNOTECHRMF</span>
+      <span>กองทุนที่รองรับดึง NAV จาก Finnomena เมื่อกดอัปเดต มี SEC เป็นตัวสำรอง</span>
       <span>ข้อมูลส่วนตัวจัดเก็บในเบราว์เซอร์บนอุปกรณ์นี้</span>
     </footer>
   </main>
@@ -689,7 +689,7 @@
             show("nav-change", `${prefix}${precise.format(change)} บาท`);
             show("nav-change-percent", `${prefix}${money.format(changePercent)}% เทียบกับ NAV ก่อนหน้า`);
             output("nav-change-stat").className = `nav-stat ${change > 0 ? "change-positive" : change < 0 ? "change-negative" : "change-neutral"}`;
-            show("nav-comparison-status", `เปรียบเทียบ NAV ของ ${activeFund.name} กับข้อมูลก่อนหน้าที่ SEC รายงาน`);
+            show("nav-comparison-status", `เปรียบเทียบ NAV ของ ${activeFund.name} กับข้อมูลก่อนหน้าจาก ${data.source || "แหล่งข้อมูล NAV"}`);
           } else {
             show("previous-nav", "ไม่มีข้อมูล");
             show("previous-nav-date", "ไม่พบข้อมูล NAV ก่อนหน้าในช่วงที่ค้นหา");
@@ -806,7 +806,7 @@
         navButton.hidden = !activeFund.apiFundId;
         navStatsButton.hidden = !activeFund.apiFundId;
         navStatus.className = "nav-status";
-        navStatus.textContent = activeFund.apiFundId ? "กดเพื่อดึง NAV ล่าสุดจาก SEC" : "กรอก NAV ปัจจุบันด้วยตนเอง";
+        navStatus.textContent = activeFund.apiFundId ? "กดเพื่อดึง NAV ล่าสุดจาก Finnomena" : "กรอก NAV ปัจจุบันด้วยตนเอง";
         output("save-status").textContent = "ค่าที่แก้จะบันทึกไว้ในเครื่อง";
         try {
           localStorage.setItem(selectedFundKey, activeFundId);
@@ -1095,6 +1095,7 @@
           : null;
         const benchmark = data.sec?.benchmark || market.benchmarkName || "ไม่พบดัชนีชี้วัด";
         const master = profile.masterFund ? ` · กองทุนหลัก ${profile.masterFund}` : "";
+        const navSource = data.sec?.navSource || "SEC";
         const dataDate = data.sec?.asOfDate ? ` · SEC ${formatNavDate(data.sec.asOfDate.slice(0, 10))}` : "";
         const marketSource = `${market.benchmarkName || benchmark}${market.ticker ? ` (${market.ticker})` : ""}${market.isProxy ? " · proxy" : ""}`;
         const trendSource = market.trendTicker || marketSource;
@@ -1110,7 +1111,7 @@
         setAnalysisField("ter", data.sec?.totalFeePercent,
           `SEC Total Fee and Expense · actual ใช้เทียบ TER${data.sec?.feeAsOfDate ? ` · ${formatNavDate(data.sec.feeAsOfDate)}` : ""}`);
         setAnalysisField("aum", aum,
-          `SEC NAV ${data.sec?.navAsOfDate ? `· ${formatNavDate(data.sec.navAsOfDate)}` : "· ไม่มีวันที่"} · ${data.sec?.nav ? `NAV ${data.sec.nav} บาท/หน่วย` : "ไม่มี NAV"}`);
+          `${navSource} NAV ${data.sec?.navAsOfDate ? `· ${formatNavDate(data.sec.navAsOfDate)}` : "· ไม่มีวันที่"} · ${data.sec?.nav ? `NAV ${data.sec.nav} บาท/หน่วย` : "ไม่มี NAV"}`);
         setAnalysisField("trackRecord", trackRecord,
           `จัดตั้ง ${profile.inceptionDate ? formatNavDate(profile.inceptionDate) : "ไม่ระบุ"}`);
         setAnalysisField("hedge", stats.hedgePercent,
@@ -1167,7 +1168,7 @@
       load();
       document.getElementById("page-title").textContent = activeFund.name;
       navButton.hidden = !activeFund.apiFundId;
-      navStatus.textContent = activeFund.apiFundId ? "กดเพื่อดึง NAV ล่าสุดจาก SEC" : "กรอก NAV ปัจจุบันด้วยตนเอง";
+      navStatus.textContent = activeFund.apiFundId ? "กดเพื่อดึง NAV ล่าสุดจาก Finnomena" : "กรอก NAV ปัจจุบันด้วยตนเอง";
       render();
       clearNavComparison();
       navStatsButton.hidden = !activeFund.apiFundId;

@@ -10,14 +10,15 @@ const host = process.env.HOST || "0.0.0.0";
 const apiUrl = "https://api.sec.or.th/v2/fund/daily-info/nav";
 const fundApiUrl = "https://api.sec.or.th/v2/fund/";
 const yahooChartUrl = "https://query1.finance.yahoo.com/v8/finance/chart/";
+const finnomenaFundApiUrl = "https://www.finnomena.com/fn3/api/fund/v2/public";
 const apiNames = new Set(["SEC_API_SUBSCRIPTION_KEY", "OCP_APIM_SUBSCRIPTION_KEY"]);
 const navFunds = {
-  "scbnk225": { projId: "M0429_2556", fundClassName: "SCBNK225" },
-  "kjpx-aa": { projId: "M0074_2558", fundClassName: "K-JPX-A(A)" },
-  "scbsp500a": { projId: "M0643_2555", fundClassName: "SCBS&P500A" },
-  "scbrmdigi-a": { projId: "M0457_2565", fundClassName: "SCBRMDIGI(A)" },
-  "k-usxndq-aa": { projId: "M0369_2555", fundClassName: "K-USXNDQ-A(A)" },
-  "b-innotechrmf": { projId: "M0213_2561", fundClassName: "main" }
+  "scbnk225": { projId: "M0429_2556", fundClassName: "SCBNK225", finnomenaCode: "SCBNK225", finnomenaFundId: "F00000QJNM" },
+  "kjpx-aa": { projId: "M0074_2558", fundClassName: "K-JPX-A(A)", finnomenaCode: "K-JPX-A(A)", finnomenaFundId: "F00000X67S" },
+  "scbsp500a": { projId: "M0643_2555", fundClassName: "SCBS&P500A", finnomenaCode: "SCBS&P500A" },
+  "scbrmdigi-a": { projId: "M0457_2565", fundClassName: "SCBRMDIGI(A)", finnomenaCode: "SCBRMDIGI(A)" },
+  "k-usxndq-aa": { projId: "M0369_2555", fundClassName: "K-USXNDQ-A(A)", finnomenaCode: "K-USXNDQ-A(A)" },
+  "b-innotechrmf": { projId: "M0213_2561", fundClassName: "main", finnomenaCode: "main" }
 };
 const staticFiles = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -405,8 +406,17 @@ async function getFundAnalysis(response, fundId) {
   const vixValue = hasSheetVix ? sheetMetrics.vix
     : fundId === "scbnk225" ? null
       : vixHistory?.currentPrice || vixHistory?.rows.at(-1)?.close || null;
-  const navValue = Number(latestNav?.last_val);
-  const netAsset = Number(latestNav?.net_asset);
+  let finnomenaNav = null;
+  try {
+    finnomenaNav = await getFinnomenaNav(fund);
+  } catch {
+    if (!latestNav) marketErrors.push("Finnomena NAV");
+  }
+  const navValue = Number.isFinite(finnomenaNav?.nav) ? finnomenaNav.nav : Number(latestNav?.last_val);
+  const finnomenaAmount = Number(finnomenaNav?.history?.at(-1)?.amount);
+  const netAsset = Number.isFinite(finnomenaAmount) && finnomenaAmount > 0
+    ? finnomenaAmount
+    : Number(latestNav?.net_asset);
 
   sendJson(response, 200, {
     fundId,
@@ -434,7 +444,9 @@ async function getFundAnalysis(response, fundId) {
         : Number.isFinite(Number(totalFee?.rate)) ? Number(totalFee.rate) : null,
       feeAsOfDate: totalFee?.start_date || null,
       nav: Number.isFinite(navValue) ? navValue : null,
-      navAsOfDate: latestNav?.nav_date || null,
+      navAsOfDate: finnomenaNav?.navDate || latestNav?.nav_date || null,
+      navSource: finnomenaNav?.source || (Number.isFinite(navValue) ? "SEC" : null),
+      navSourceUrl: finnomenaNav?.sourceUrl || null,
       aumThb: Number.isFinite(netAsset) ? netAsset : null,
       holdings: exactHoldings.slice(0, 5).map((item) => ({ name: item.asset_name, percentNav: Number(item.asset_ratio) || null })),
       asOfDate: [profile.last_upd_date, stats?.last_upd_date, volatility?.last_upd_date, totalFee?.last_upd_date]
@@ -470,6 +482,81 @@ async function getFundAnalysis(response, fundId) {
   });
 }
 
+function finnomenaNavDate(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+async function getFinnomenaNav(fund) {
+  let fundId = fund.finnomenaFundId;
+  if (!fundId) {
+    const detailUrl = `${finnomenaFundApiUrl}/funds/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}`;
+    const detailResponse = await fetch(detailUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!detailResponse.ok) throw new Error(`Finnomena fund API ตอบกลับสถานะ ${detailResponse.status}`);
+    const detailPayload = await detailResponse.json().catch(() => ({}));
+    fundId = detailPayload?.data?.fund_id || detailPayload?.data?.id;
+  }
+  if (!fundId) throw new Error("ไม่พบรหัสกองทุนใน Finnomena");
+
+  const [latestResponse, historyResponse] = await Promise.all([
+    fetch(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/latest`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    }),
+    fetch(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/nav/q?range=1M`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    })
+  ]);
+  if (!latestResponse.ok) throw new Error(`Finnomena latest NAV ตอบกลับสถานะ ${latestResponse.status}`);
+  if (!historyResponse.ok) throw new Error(`Finnomena NAV history ตอบกลับสถานะ ${historyResponse.status}`);
+
+  const [latestPayload, historyPayload] = await Promise.all([
+    latestResponse.json().catch(() => ({})),
+    historyResponse.json().catch(() => ({}))
+  ]);
+  const latest = latestPayload?.data;
+  const nav = Number(latest?.value);
+  if (!latestPayload?.status || !Number.isFinite(nav) || nav <= 0) {
+    throw new Error("Finnomena ส่งข้อมูล NAV ที่อ่านไม่ได้");
+  }
+
+  const history = (historyPayload?.data?.navs || [])
+    .map((item) => ({
+      nav: Number(item.value),
+      navDate: finnomenaNavDate(item.date),
+      amount: Number(item.amount)
+    }))
+    .filter((item) => Number.isFinite(item.nav) && item.nav > 0 && item.navDate)
+    .sort((left, right) => String(left.navDate).localeCompare(String(right.navDate)));
+
+  const navDate = finnomenaNavDate(latest.date);
+  if (history.length === 0 || history.at(-1)?.navDate !== navDate) {
+    history.push({ nav, navDate, amount: Number(latest.amount) });
+  } else {
+    history[history.length - 1] = { nav, navDate, amount: Number(latest.amount) };
+  }
+  history.sort((left, right) => String(left.navDate).localeCompare(String(right.navDate)));
+  const [previousRecord, latestRecord] = [history.at(-2), history.at(-1)];
+
+  return {
+    nav,
+    navDate,
+    previousNav: latestRecord?.nav === nav && previousRecord?.nav > 0 ? previousRecord.nav : null,
+    previousNavDate: latestRecord?.nav === nav && previousRecord?.navDate ? previousRecord.navDate : null,
+    history,
+    lastUpdated: latest.date,
+    fundClassName: latest.short_code || fund.fundClassName,
+    source: "Finnomena",
+    sourceUrl: `https://www.finnomena.com/fund/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}`
+  };
+}
+
 async function getNav(response, fundId) {
   const fund = navFunds[fundId];
   if (!fund) {
@@ -477,9 +564,17 @@ async function getNav(response, fundId) {
     return;
   }
 
+  try {
+    const finnomenaNav = await getFinnomenaNav(fund);
+    sendJson(response, 200, { fundId, ...finnomenaNav });
+    return;
+  } catch (error) {
+    console.error(`Finnomena NAV fallback for ${fund.fundClassName}:`, error.message);
+  }
+
   const subscriptionKey = readSubscriptionKey();
   if (!subscriptionKey) {
-    sendJson(response, 503, { error: "ไม่พบ API key ใน .env.local" });
+    sendJson(response, 503, { error: "ไม่สามารถดึง NAV จาก Finnomena และยังไม่มี SEC API key" });
     return;
   }
 
@@ -558,7 +653,9 @@ async function getNav(response, fundId) {
       navDate: item.nav_date
     })),
     lastUpdated: record.last_upd_date,
-    fundClassName: record.fund_class_name
+    fundClassName: record.fund_class_name,
+    source: "SEC",
+    sourceUrl: null
   });
 }
 

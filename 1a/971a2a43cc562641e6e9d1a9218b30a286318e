@@ -1,0 +1,47 @@
+server.js
+  s_b2551eb99c52b4::t_405e544304caa5 532-533,540
+  s_b2551eb99c52b4::t_94c3726b2a0011 13,16-21
+  s_b2551eb99c52b4::t_010590d6144dd3 413
+  s_b2551eb99c52b4::t_51908c4e896bf3 409-412,414-419
+  s_b2551eb99c52b4::t_825e271c970171 567-568,570-574,577
+  s_b2551eb99c52b4::t_44898841bf2a6c 485-531,534-539,543-559
+  s_b2551eb99c52b4::t_5b9562b29a7034 541-542
+  s_b2551eb99c52b4::t_cedf3cebabf7a6 447-449
+  s_b2551eb99c52b4::t_5f02b04874ca35 656-658
+  s_b2551eb99c52b4::t_3ab96f9f661abe 569
+README.md
+  s_4834323acaa9ae::t_e86515a5da395a 1-7,9-220
+  s_b2551eb99c52b4::t_63fcc85878d93d 8
+index.html
+  s_b2551eb99c52b4::t_08b8188b4261ce 692,809,1098,1114,1171
+  s_b2551eb99c52b4::t_816e861a589906 326,361,404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a971a2a43cc562641e6e9d1a9218b30a286318e",
+  "prompts": {},
+  "humans": {
+    "h_2a958ada244ba1": {
+      "author": "Norawich Terakamjay <norawich.ter@axonstech.com>"
+    }
+  },
+  "sessions": {
+    "s_4834323acaa9ae": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "39ab1b14-a6a0-46b9-8c52-1efe9a207a21",
+        "model": "unknown"
+      },
+      "human_author": "Norawich Terakamjay <norawich.ter@axonstech.com>"
+    },
+    "s_b2551eb99c52b4": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "4b3bce93-d1ad-49a0-bd67-4077680703f3",
+        "model": "unknown"
+      },
+      "human_author": "Norawich Terakamjay <norawich.ter@axonstech.com>"
+    }
+  }
+}

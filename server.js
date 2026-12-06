@@ -11,6 +11,7 @@ const apiUrl = "https://api.sec.or.th/v2/fund/daily-info/nav";
 const fundApiUrl = "https://api.sec.or.th/v2/fund/";
 const yahooChartUrl = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const finnomenaFundApiUrl = "https://www.finnomena.com/fn3/api/fund/v2/public";
+const finnomenaNavCache = new Map();
 const apiNames = new Set(["SEC_API_SUBSCRIPTION_KEY", "OCP_APIM_SUBSCRIPTION_KEY"]);
 const navFunds = {
   "scbnk225": { projId: "M0429_2556", fundClassName: "SCBNK225", finnomenaCode: "SCBNK225", finnomenaFundId: "F00000QJNM" },
@@ -494,7 +495,11 @@ async function fetchFinnomenaJson(url, fund) {
     Accept: "application/json, text/plain, */*",
     "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
     "Cache-Control": "no-cache",
+    Origin: "https://www.finnomena.com",
     Referer: `https://www.finnomena.com/fund/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}/`,
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
   };
 
@@ -524,17 +529,27 @@ async function getFinnomenaNav(fund) {
   }
   if (!fundId) throw new Error("ไม่พบรหัสกองทุนใน Finnomena");
 
-  const [latestResponse, historyResponse] = await Promise.all([
-    fetchFinnomenaJson(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/latest`, fund),
-    fetchFinnomenaJson(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/nav/q?range=1M`, fund)
-  ]);
-  if (!latestResponse.ok) throw new Error(`Finnomena latest NAV ตอบกลับสถานะ ${latestResponse.status}`);
-  if (!historyResponse.ok) throw new Error(`Finnomena NAV history ตอบกลับสถานะ ${historyResponse.status}`);
+  const cached = finnomenaNavCache.get(fundId);
+  if (cached?.expiresAt > Date.now()) {
+    return cached.value;
+  }
 
-  const [latestPayload, historyPayload] = await Promise.all([
-    latestResponse.json().catch(() => ({})),
-    historyResponse.json().catch(() => ({}))
+  const latestUrl = `${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/latest`;
+  const historyUrl = `${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/nav/q?range=1M`;
+  const [latestResponse, historyResponse] = await Promise.all([
+    fetchFinnomenaJson(latestUrl, fund),
+    fetchFinnomenaJson(historyUrl, fund)
   ]);
+  if (!latestResponse.ok) {
+    if (cached) return cached.value;
+    throw new Error(`Finnomena latest NAV ตอบกลับสถานะ ${latestResponse.status}`);
+  }
+
+  const latestPayload = await latestResponse.json().catch(() => ({}));
+  let historyPayload = {};
+  if (historyResponse.ok) {
+    historyPayload = await historyResponse.json().catch(() => ({}));
+  }
   const latest = latestPayload?.data;
   const nav = Number(latest?.value);
   if (!latestPayload?.status || !Number.isFinite(nav) || nav <= 0) {
@@ -559,7 +574,7 @@ async function getFinnomenaNav(fund) {
   history.sort((left, right) => String(left.navDate).localeCompare(String(right.navDate)));
   const [previousRecord, latestRecord] = [history.at(-2), history.at(-1)];
 
-  return {
+  const result = {
     nav,
     navDate,
     previousNav: latestRecord?.nav === nav && previousRecord?.nav > 0 ? previousRecord.nav : null,
@@ -570,6 +585,11 @@ async function getFinnomenaNav(fund) {
     source: "Finnomena",
     sourceUrl: `https://www.finnomena.com/fund/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}`
   };
+  finnomenaNavCache.set(fundId, {
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    value: result
+  });
+  return result;
 }
 
 async function getNav(response, fundId) {

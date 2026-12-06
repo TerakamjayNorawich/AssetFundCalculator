@@ -489,14 +489,35 @@ function finnomenaNavDate(value) {
   return match ? match[1] : null;
 }
 
+async function fetchFinnomenaJson(url, fund) {
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
+    "Cache-Control": "no-cache",
+    Referer: `https://www.finnomena.com/fund/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}/`,
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(15000)
+    });
+    if (response.ok) return response;
+    if (attempt === 0 && [403, 429, 502, 503, 504].includes(response.status)) {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      continue;
+    }
+    return response;
+  }
+  throw new Error("Finnomena API request failed");
+}
+
 async function getFinnomenaNav(fund) {
   let fundId = fund.finnomenaFundId;
   if (!fundId) {
     const detailUrl = `${finnomenaFundApiUrl}/funds/${encodeURIComponent(fund.finnomenaCode || fund.fundClassName)}`;
-    const detailResponse = await fetch(detailUrl, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15000)
-    });
+    const detailResponse = await fetchFinnomenaJson(detailUrl, fund);
     if (!detailResponse.ok) throw new Error(`Finnomena fund API ตอบกลับสถานะ ${detailResponse.status}`);
     const detailPayload = await detailResponse.json().catch(() => ({}));
     fundId = detailPayload?.data?.fund_id || detailPayload?.data?.id;
@@ -504,14 +525,8 @@ async function getFinnomenaNav(fund) {
   if (!fundId) throw new Error("ไม่พบรหัสกองทุนใน Finnomena");
 
   const [latestResponse, historyResponse] = await Promise.all([
-    fetch(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/latest`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15000)
-    }),
-    fetch(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/nav/q?range=1M`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15000)
-    })
+    fetchFinnomenaJson(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/latest`, fund),
+    fetchFinnomenaJson(`${finnomenaFundApiUrl}/funds/${encodeURIComponent(fundId)}/nav/q?range=1M`, fund)
   ]);
   if (!latestResponse.ok) throw new Error(`Finnomena latest NAV ตอบกลับสถานะ ${latestResponse.status}`);
   if (!historyResponse.ok) throw new Error(`Finnomena NAV history ตอบกลับสถานะ ${historyResponse.status}`);

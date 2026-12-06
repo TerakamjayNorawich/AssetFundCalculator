@@ -1,0 +1,25 @@
+server.js
+  s_b2551eb99c52b4::t_194efb5ddd1cb1 528-529
+  s_b2551eb99c52b4::t_81482e89fb23b7 492-515,520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7fc18686b004767144b2a61dd52f90ff9cbd927",
+  "prompts": {},
+  "humans": {
+    "h_2a958ada244ba1": {
+      "author": "Norawich Terakamjay <norawich.ter@axonstech.com>"
+    }
+  },
+  "sessions": {
+    "s_b2551eb99c52b4": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "4b3bce93-d1ad-49a0-bd67-4077680703f3",
+        "model": "unknown"
+      },
+      "human_author": "Norawich Terakamjay <norawich.ter@axonstech.com>"
+    }
+  }
+}
